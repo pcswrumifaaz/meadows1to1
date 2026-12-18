@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <string>
 
 namespace {
 constexpr uint32_t GRID = 160;
@@ -95,7 +96,6 @@ fn heightAt(x:f32,z:f32)->f32 {
 )";
 
 void createDepth(){
-  if(depthView)depthView.Destroy();
   if(depthTexture)depthTexture.Destroy();
   wgpu::TextureDescriptor d{};
   d.size={width,height,1};d.mipLevelCount=1;d.sampleCount=1;
@@ -142,7 +142,8 @@ void createPipeline(){
 }
 void render(){
   wgpu::SurfaceTexture current{};surface.GetCurrentTexture(&current);
-  if(current.status!=wgpu::SurfaceGetCurrentTextureStatus::Success)return;
+  if(current.status!=wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal &&
+     current.status!=wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal)return;
   float tx=0,ty=1650,tz=0;
   float ex=std::sin(yaw)*distance*std::cos(pitch);
   float ey=ty+std::sin(pitch)*distance;
@@ -180,12 +181,12 @@ EM_BOOL resize(int,const EmscriptenUiEvent*,void*){
   configureSurface();return EM_TRUE;
 }
 void initialize(){
-  wgpu::InstanceFeatureName feature=wgpu::InstanceFeatureName::TimedWaitAny;
-  wgpu::InstanceDescriptor id{};id.requiredFeatureCount=1;id.requiredFeatures=&feature;
+  wgpu::InstanceDescriptor id{};
+  id.capabilities.timedWaitAnyEnable=true;
   instance=wgpu::CreateInstance(&id);
   auto af=instance.RequestAdapter(nullptr,wgpu::CallbackMode::WaitAnyOnly,
     [](wgpu::RequestAdapterStatus s,wgpu::Adapter a,wgpu::StringView message){
-      if(s!=wgpu::RequestAdapterStatus::Success){std::cerr<<"Adapter error: "<<message<<"\n";return;}
+      if(s!=wgpu::RequestAdapterStatus::Success){std::cerr<<"Adapter error: "<<std::string(message.data ? message.data : "", message.length)<<"\n";return;}
       adapter=std::move(a);
     });
   instance.WaitAny(af,UINT64_MAX);
@@ -194,12 +195,12 @@ void initialize(){
   dd.SetUncapturedErrorCallback([](const wgpu::Device&,wgpu::ErrorType t,wgpu::StringView m){std::cerr<<"GPU error "<<t<<": "<<m<<"\n";});
   auto df=adapter.RequestDevice(&dd,wgpu::CallbackMode::WaitAnyOnly,
     [](wgpu::RequestDeviceStatus s,wgpu::Device d,wgpu::StringView message){
-      if(s!=wgpu::RequestDeviceStatus::Success){std::cerr<<"Device error: "<<message<<"\n";return;}
+      if(s!=wgpu::RequestDeviceStatus::Success){std::cerr<<"Device error: "<<std::string(message.data ? message.data : "", message.length)<<"\n";return;}
       device=std::move(d);
     });
   instance.WaitAny(df,UINT64_MAX);
   if(!device){std::cerr<<"Could not create WebGPU device\n";return;}
-  wgpu::SurfaceDescriptorFromCanvasHTMLSelector canvas{};canvas.selector="#canvas";
+  wgpu::EmscriptenSurfaceSourceCanvasHTMLSelector canvas{};canvas.selector="#canvas";
   wgpu::SurfaceDescriptor sd{};sd.nextInChain=&canvas;surface=instance.CreateSurface(&sd);
   configureSurface();createPipeline();
   emscripten_set_mousedown_callback("#canvas",nullptr,EM_TRUE,down);
