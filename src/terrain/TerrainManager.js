@@ -9,13 +9,15 @@ export class TerrainManager {
     this.origin = worldOrigin();
     this.tiles = new Map();
     this.pending = new Map();
+    this.queue = [];
+    this.activeRequests = 0;
+    this.maxConcurrentRequests = 6;
     this.materials = LOD_LEVELS.map(() => new THREE.MeshStandardMaterial({
       roughness: 1, vertexColors: true, side: THREE.DoubleSide
     }));
-    this.lastCenter = null;
   }
 
-  async start() {
+  start() {
     this.update(0, 0);
   }
 
@@ -28,28 +30,42 @@ export class TerrainManager {
     const worldY = this.origin.y - localZ / 0.3048;
     const centerX = Math.floor(worldX / TILE_SIZE_FEET);
     const centerY = Math.floor(worldY / TILE_SIZE_FEET);
-    if (this.lastCenter?.x === centerX && this.lastCenter?.y === centerY) return;
-    this.lastCenter = { x: centerX, y: centerY };
-
     const radius = 7;
+
     for (let y = centerY - radius; y <= centerY + radius; y++) {
       for (let x = centerX - radius; x <= centerX + radius; x++) {
         const centerLocalX = (x * TILE_SIZE_FEET + TILE_SIZE_FEET / 2 - this.origin.x) * 0.3048;
         const centerLocalZ = -(y * TILE_SIZE_FEET + TILE_SIZE_FEET / 2 - this.origin.y) * 0.3048;
         const distanceFeet = Math.hypot(centerLocalX - localX, centerLocalZ - localZ) / 0.3048;
-        const lod = this.selectLOD(distanceFeet);
-        this.ensureTile(x, y, lod);
+        this.ensureTile(x, y, this.selectLOD(distanceFeet));
       }
     }
     this.evictDistant(centerX, centerY, radius + 2);
+    this.pumpQueue();
   }
 
-  async ensureTile(x, y, lod) {
+  ensureTile(x, y, lod) {
     const key = x + ":" + y;
     const existing = this.tiles.get(key);
     if (existing?.lod === lod.level || this.pending.has(key)) return;
     const token = Symbol(key);
     this.pending.set(key, token);
+    this.queue.push({ x, y, lod, key, token });
+  }
+
+  pumpQueue() {
+    while (this.activeRequests < this.maxConcurrentRequests && this.queue.length) {
+      const job = this.queue.shift();
+      if (this.pending.get(job.key) !== job.token) continue;
+      this.activeRequests++;
+      this.loadTile(job).finally(() => {
+        this.activeRequests--;
+        this.pumpQueue();
+      });
+    }
+  }
+
+  async loadTile({ x, y, lod, key, token }) {
     try {
       const values = await fetchElevationTile(x, y, lod);
       if (this.pending.get(key) !== token) return;
@@ -58,9 +74,10 @@ export class TerrainManager {
       const mesh = new THREE.Mesh(built.geometry, this.materials[lod.level]);
       mesh.userData.tileKey = key;
       mesh.userData.lod = lod.level;
-      if (existing) {
-        this.scene.remove(existing.mesh);
-        existing.mesh.geometry.dispose();
+      const previous = this.tiles.get(key);
+      if (previous) {
+        this.scene.remove(previous.mesh);
+        previous.mesh.geometry.dispose();
       }
       this.scene.add(mesh);
       this.tiles.set(key, { mesh, lod: lod.level });
