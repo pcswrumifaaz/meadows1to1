@@ -39,6 +39,7 @@ renderer.domElement.addEventListener("wheel", (event) => {
 addEventListener("keydown", (event) => keys.add(event.key.toLowerCase()));
 addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
 
+let frameCount = 0;
 function animate() {
   requestAnimationFrame(animate);
   const speed = keys.has("shift") ? 220 : 45;
@@ -56,7 +57,7 @@ function animate() {
     target.z + Math.cos(yaw) * horizontal
   );
   camera.lookAt(target.x, target.y, target.z);
-  terrain.update(target.x, target.z);
+  if (++frameCount % 20 === 0) terrain.update(target.x, target.z);
   renderer.render(scene, camera);
 }
 animate();
