@@ -5,13 +5,37 @@ import "./ui/hud.css";
 
 const { renderer, camera } = createRenderer();
 const scene = createScene();
-document.querySelector("#app").appendChild(renderer.domElement);
+const app = document.querySelector("#app");
+app.appendChild(renderer.domElement);
+
+// Build the HUD in JavaScript so it is always present, including while terrain loads.
+const hud = document.createElement("section");
+hud.className = "hud";
+hud.innerHTML = `
+  <header class="hud-header">
+    <div class="hud-brand"><span class="hud-mark">M</span><div><strong>MEADOWS <span>1:1</span></strong><small>MT. HOOD, OREGON</small></div></div>
+    <div class="hud-live"><i></i><span id="world-status">INITIALIZING</span></div>
+  </header>
+  <div class="hud-panel hud-world">
+    <div class="hud-label">WORLD STREAMING</div>
+    <div class="hud-stat"><strong id="tile-count">0</strong><span>terrain tiles loaded</span></div>
+    <div class="hud-track"><i id="load-bar"></i></div>
+    <div class="hud-foot"><span id="queue-count">0 queued</span><span>LIVE DOGAMI LiDAR</span></div>
+  </div>
+  <div class="hud-panel hud-position">
+    <div class="hud-label">CAMERA POSITION</div>
+    <div class="hud-coordinates"><span>X <b id="pos-x">0</b></span><span>Z <b id="pos-z">0</b></span></div>
+  </div>
+  <div class="hud-controls"><b>CONTROLS</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span><span><kbd>SHIFT</kbd> FAST MOVE</span><span><kbd>DRAG</kbd> ORBIT</span><span><kbd>SCROLL</kbd> ZOOM</span></div>
+  <div class="hud-footer">MEADOWS 1:1 <span>·</span> TERRAIN VIEWER</div>
+`;
+app.appendChild(hud);
 
 const terrain = new TerrainManager(scene);
 
 async function startApp() {
-  await terrain.start();  
-  
+  terrain.start();
+
   const keys = new Set();
   let dragging = false;
   let lastX = 0;
@@ -20,7 +44,7 @@ async function startApp() {
   let pitch = 0.68;
   let distance = 2200;
   const target = { x: 0, y: 0, z: 0 };
-  
+
   renderer.domElement.addEventListener("pointerdown", (event) => {
     dragging = true;
     lastX = event.clientX;
@@ -28,6 +52,7 @@ async function startApp() {
     renderer.domElement.setPointerCapture(event.pointerId);
   });
   renderer.domElement.addEventListener("pointerup", () => { dragging = false; });
+  renderer.domElement.addEventListener("pointercancel", () => { dragging = false; });
   renderer.domElement.addEventListener("pointermove", (event) => {
     if (!dragging) return;
     yaw -= (event.clientX - lastX) * 0.004;
@@ -40,7 +65,8 @@ async function startApp() {
   }, { passive: true });
   addEventListener("keydown", (event) => keys.add(event.key.toLowerCase()));
   addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
-  
+  addEventListener("blur", () => keys.clear());
+
   let frameCount = 0;
   function animate() {
     requestAnimationFrame(animate);
@@ -51,7 +77,7 @@ async function startApp() {
     if (keys.has("s")) { target.x -= forward.x * speed; target.z -= forward.z * speed; }
     if (keys.has("a")) { target.x -= right.x * speed; target.z -= right.z * speed; }
     if (keys.has("d")) { target.x += right.x * speed; target.z += right.z * speed; }
-  
+
     const horizontal = distance * Math.cos(pitch);
     camera.position.set(
       target.x + Math.sin(yaw) * horizontal,
@@ -59,11 +85,23 @@ async function startApp() {
       target.z + Math.cos(yaw) * horizontal
     );
     camera.lookAt(target.x, target.y, target.z);
-    if (++frameCount % 20 === 0) terrain.update(target.x, target.z);
+    if (++frameCount % 20 === 0) {
+      terrain.update(target.x, target.z);
+      const loaded = terrain.tiles.size;
+      const queued = terrain.queue.length + terrain.activeRequests;
+      document.querySelector("#tile-count").textContent = loaded;
+      document.querySelector("#queue-count").textContent = queued + " loading / queued";
+      document.querySelector("#load-bar").style.width = Math.min(100, loaded / 25 * 100) + "%";
+      document.querySelector("#pos-x").textContent = Math.round(target.x);
+      document.querySelector("#pos-z").textContent = Math.round(target.z);
+      const status = document.querySelector("#world-status");
+      status.textContent = loaded ? "WORLD STREAMING" : "FETCHING TERRAIN";
+      status.classList.toggle("is-loading", loaded === 0);
+    }
     renderer.render(scene, camera);
   }
   animate();
-  
+
   addEventListener("resize", () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -73,4 +111,5 @@ async function startApp() {
 
 startApp().catch((error) => {
   console.error("Failed to start Meadows 1:1:", error);
+  document.querySelector("#world-status").textContent = "STARTUP ERROR";
 });
