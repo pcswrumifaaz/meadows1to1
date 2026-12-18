@@ -14,5 +14,5 @@ export const LOD_LEVELS = [
   { level: 4, tileSizeFeet: 24576, resolutionFeet: 768, pixels: 32, minDistance: 40000, maxDistance: 85000 },
   { level: 5, tileSizeFeet: 49152, resolutionFeet: 1536, pixels: 32, minDistance: 85000, maxDistance: 180000 }
 ];
-export const MEADOWS_CENTER = [-121.665, 45.331];
+export const MEADOWS_CENTER = [-121.665, 45.3318];
 export const OREGON_LAMBERT = "+proj=lcc +lat_0=41.75 +lon_0=-120.5 +lat_1=43 +lat_2=45.5 +x_0=399999.9999984 +y_0=0 +ellps=GRS80 +units=ft +no_defs +type=crs";
