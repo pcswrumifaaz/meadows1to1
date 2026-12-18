@@ -1,6 +1,8 @@
 import { createRenderer } from "./core/renderer.js";
 import { createScene } from "./core/scene.js";
 import { TerrainManager } from "./terrain/TerrainManager.js";
+import { TreeField } from "./vegetation/TreeField.js";
+import * as treeStore from "./vegetation/TreeStore.js";
 import "./ui/hud.css";
 
 const app = document.querySelector("#app");
@@ -19,6 +21,7 @@ hud.innerHTML = `
     <div class="hud-track"><i id="load-bar"></i></div>
     <div class="hud-foot"><span id="queue-count">0 queued</span><span>LIVE DOGAMI LiDAR</span></div>
   </div>
+  <div class="hud-panel hud-forest"><div class="hud-label">GEOGRAPHIC FOREST</div><div id="tree-status">Loading original tree data…</div></div>
   <div class="hud-panel hud-position">
     <div class="hud-label">CAMERA POSITION</div>
     <div class="hud-coordinates"><span>X <b id="pos-x">0</b></span><span>Z <b id="pos-z">0</b></span></div>
@@ -48,6 +51,22 @@ try {
 }
 
 const terrain = new TerrainManager(scene);
+const trees = new TreeField(scene, terrain, camera, treeStore);
+
+async function loadOriginalForest() {
+  const url = "https://raw.githubusercontent.com/pcswrumifaaz/meadows-ski/main/public/data/meadows-trees-pack.bin.gz";
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Tree pack download failed: HTTP " + response.status);
+    await treeStore.importPack(await response.blob());
+    await treeStore.reload();
+    document.querySelector("#tree-status").textContent = "Original geographic tree pack loaded.";
+  } catch (error) {
+    console.error("Original Meadows forest could not load:", error);
+    document.querySelector("#tree-status").textContent = "Forest load error: " + error.message;
+  }
+}
+loadOriginalForest();
 
 async function startApp() {
   terrain.start();
@@ -114,6 +133,8 @@ async function startApp() {
       status.textContent = loaded ? "WORLD STREAMING" : "FETCHING TERRAIN";
       status.classList.toggle("is-loading", loaded === 0);
     }
+    trees.update();
+    if (frameCount % 20 === 0) document.querySelector("#tree-status").textContent = trees.stats();
     renderer.render(scene, camera);
   }
   animate();
