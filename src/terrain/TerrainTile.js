@@ -21,8 +21,10 @@ function terrainColor(meters) {
 export function createTerrainMesh(values, tileX, tileY, lod, origin) {
   const n = lod.pixels;
   const stepFeet = TILE_SIZE_FEET / (n - 1);
-  const positions = new Float32Array(n * n * 3);
-  const colors = new Float32Array(n * n * 3);
+  const baseCount = n * n;
+  const skirtDepth = 90;
+  const positions = new Float32Array((baseCount + n * 8) * 3);
+  const colors = new Float32Array((baseCount + n * 8) * 3);
   const indices = [];
   let min = Infinity;
   let max = -Infinity;
@@ -46,10 +48,41 @@ export function createTerrainMesh(values, tileX, tileY, lod, origin) {
 
   for (let row = 0; row < n - 1; row++) {
     for (let col = 0; col < n - 1; col++) {
-      const a = row * n + col, b = a + 1, d = a + n + 1, c = a + n;
+      const a = row * n + col, b = a + 1, c = a + n, d = c + 1;
       indices.push(a, c, b, b, c, d);
     }
   }
+
+  // Duplicate each border and extend it downward. These skirts conceal cracks
+  // where adjacent LiDAR tiles or different-resolution LOD meshes do not align.
+  let skirtVertex = baseCount;
+  const addSkirt = (edge) => {
+    const first = skirtVertex;
+    for (const source of edge) {
+      const p = source * 3;
+      positions.set([positions[p], positions[p + 1] - skirtDepth, positions[p + 2]], skirtVertex * 3);
+      colors.set([colors[p], colors[p + 1], colors[p + 2]], skirtVertex * 3);
+      skirtVertex++;
+    }
+    for (let i = 0; i < edge.length - 1; i++) {
+      const topA = edge[i], topB = edge[i + 1];
+      const lowA = first + i, lowB = first + i + 1;
+      indices.push(topA, lowA, topB, topB, lowA, lowB);
+    }
+  };
+
+  const north = [], south = [], west = [], east = [];
+  for (let i = 0; i < n; i++) {
+    north.push(i);
+    south.push((n - 1) * n + (n - 1 - i));
+    west.push((n - 1 - i) * n);
+    east.push(i * n + n - 1);
+  }
+  addSkirt(north);
+  addSkirt(south);
+  addSkirt(west);
+  addSkirt(east);
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));

@@ -11,7 +11,8 @@ export class TerrainManager {
     this.pending = new Map();
     this.queue = [];
     this.activeRequests = 0;
-    this.maxConcurrentRequests = 6;
+    this.maxConcurrentRequests = 8;
+    this.radius = 14;
     this.materials = LOD_LEVELS.map(() => new THREE.MeshStandardMaterial({
       roughness: 1, vertexColors: true, side: THREE.DoubleSide
     }));
@@ -30,27 +31,33 @@ export class TerrainManager {
     const worldY = this.origin.y - localZ / 0.3048;
     const centerX = Math.floor(worldX / TILE_SIZE_FEET);
     const centerY = Math.floor(worldY / TILE_SIZE_FEET);
-    const radius = 7;
+    const radius = this.radius;
+    const wanted = [];
 
     for (let y = centerY - radius; y <= centerY + radius; y++) {
       for (let x = centerX - radius; x <= centerX + radius; x++) {
         const centerLocalX = (x * TILE_SIZE_FEET + TILE_SIZE_FEET / 2 - this.origin.x) * 0.3048;
         const centerLocalZ = -(y * TILE_SIZE_FEET + TILE_SIZE_FEET / 2 - this.origin.y) * 0.3048;
         const distanceFeet = Math.hypot(centerLocalX - localX, centerLocalZ - localZ) / 0.3048;
-        this.ensureTile(x, y, this.selectLOD(distanceFeet));
+        if (distanceFeet > (radius + 0.5) * TILE_SIZE_FEET) continue;
+        const lod = this.selectLOD(distanceFeet);
+        const key = x + ":" + y;
+        const existing = this.tiles.get(key);
+        if (existing?.lod === lod.level || this.pending.has(key)) continue;
+        wanted.push({ x, y, lod, key, distanceFeet });
       }
     }
+
+    // Nearest tiles load first; distant low-detail terrain fills in afterward.
+    wanted.sort((a, b) => a.distanceFeet - b.distanceFeet);
+    for (const job of wanted) {
+      const token = Symbol(job.key);
+      this.pending.set(job.key, token);
+      this.queue.push({ ...job, token });
+    }
+
     this.evictDistant(centerX, centerY, radius + 2);
     this.pumpQueue();
-  }
-
-  ensureTile(x, y, lod) {
-    const key = x + ":" + y;
-    const existing = this.tiles.get(key);
-    if (existing?.lod === lod.level || this.pending.has(key)) return;
-    const token = Symbol(key);
-    this.pending.set(key, token);
-    this.queue.push({ x, y, lod, key, token });
   }
 
   pumpQueue() {
