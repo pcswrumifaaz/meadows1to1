@@ -24,6 +24,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+      - name: Compile C++ WebGPU renderer
+        run: |
+          mkdir -p public/cpp-renderer
+          em++ cpp-renderer/main.cpp -O2 -std=c++20 --use-port=emdawnwebgpu \
+            -sASYNCIFY=1 -sALLOW_MEMORY_GROWTH=1 -sASSERTIONS=1 \
+            -sNO_EXIT_RUNTIME=1 -o public/cpp-renderer/index.html \
+            --shell-file cpp-renderer/shell.html
       - name: Install dependencies
         run: npm install
       - name: Build site
