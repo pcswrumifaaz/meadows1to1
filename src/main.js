@@ -3,12 +3,9 @@ import { createScene } from "./core/scene.js";
 import { TerrainManager } from "./terrain/TerrainManager.js";
 import "./ui/hud.css";
 
-const { renderer, camera } = createRenderer();
-const scene = createScene();
 const app = document.querySelector("#app");
-app.appendChild(renderer.domElement);
 
-// Build the HUD in JavaScript so it is always present, including while terrain loads.
+// Build the HUD before touching WebGL so startup failures remain visible.
 const hud = document.createElement("section");
 hud.className = "hud";
 hud.innerHTML = `
@@ -30,6 +27,25 @@ hud.innerHTML = `
   <div class="hud-footer">MEADOWS 1:1 <span>·</span> TERRAIN VIEWER</div>
 `;
 app.appendChild(hud);
+
+let renderer;
+let camera;
+let scene;
+try {
+  ({ renderer, camera } = createRenderer());
+  scene = createScene();
+  app.insertBefore(renderer.domElement, hud);
+} catch (error) {
+  console.error("WebGL initialization failed:", error);
+  const status = document.querySelector("#world-status");
+  status.textContent = "WEBGL ERROR";
+  status.classList.add("is-loading");
+  const details = document.createElement("div");
+  details.className = "hud-panel";
+  details.textContent = "Graphics initialization failed. Check browser WebGL support and the console.";
+  app.appendChild(details);
+  throw error;
+}
 
 const terrain = new TerrainManager(scene);
 
