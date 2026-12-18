@@ -8,8 +8,8 @@
 #include <string>
 
 namespace {
-constexpr uint32_t GRID = 160;
-constexpr float EXTENT = 7000.0f;
+constexpr uint32_t GRID = 256;
+constexpr float EXTENT = 12000.0f;
 struct alignas(16) Uniforms { float mvp[16]; float light[4]; };
 
 wgpu::Instance instance;
@@ -23,7 +23,7 @@ wgpu::BindGroup bindGroup;
 wgpu::Texture depthTexture;
 wgpu::TextureView depthView;
 uint32_t width=1280,height=720;
-float yaw=0.65f,pitch=0.32f,distance=7600.0f;
+float yaw=0.65f,pitch=0.32f,distance=10500.0f;
 bool dragging=false;
 double lastX=0,lastY=0;
 
@@ -55,13 +55,41 @@ void lookAt(float ex,float ey,float ez,float tx,float ty,float tz,float o[16]){
 const char shader[] = R"(
 struct Scene { mvp: mat4x4f, light: vec4f };
 @group(0) @binding(0) var<uniform> scene: Scene;
-struct Out { @builtin(position) position: vec4f, @location(0) normal: vec3f, @location(1) elevation: f32 };
+struct Out { @builtin(position) position: vec4f, @location(0) normal: vec3f, @location(1) elevation: f32, @location(2) world: vec3f };
 
+fn hash2(p:vec2f)->f32 {
+  return fract(sin(dot(p,vec2f(127.1,311.7)))*43758.5453);
+}
+fn noise2(p:vec2f)->f32 {
+  let i=floor(p); let f=fract(p);
+  let u=f*f*(3.0-2.0*f);
+  let a=hash2(i); let b=hash2(i+vec2f(1.0,0.0));
+  let c=hash2(i+vec2f(0.0,1.0)); let d=hash2(i+vec2f(1.0,1.0));
+  return mix(mix(a,b,u.x),mix(c,d,u.x),u.y)*2.0-1.0;
+}
+fn fbm(p0:vec2f)->f32 {
+  var p=p0; var value=0.0; var amplitude=0.5;
+  for(var i=0;i<5;i=i+1) {
+    value=value+noise2(p)*amplitude;
+    p=p*2.03+vec2f(17.1,9.2);
+    amplitude=amplitude*0.5;
+  }
+  return value;
+}
+fn ridge(p:vec2f)->f32 {
+  let n=fbm(p);
+  return 1.0-abs(n);
+}
 fn heightAt(x:f32,z:f32)->f32 {
-  let r=length(vec2f(x,z));
-  let cone=1100.0+2300.0*exp(-r/900.0);
-  let ridges=18.0*sin(x*0.006+z*0.002)*cos(z*0.007-x*0.001);
-  return cone+ridges+7.0*sin(x*0.015)*sin(z*0.013);
+  let warped=vec2f(x,z)+vec2f(fbm(vec2f(x,z)*0.00055),fbm(vec2f(x+800.0,z-500.0)*0.00055))*850.0;
+  let r=length(warped);
+  let broad=1090.0+2320.0*exp(-r/3350.0);
+  let ridges=76.0*(ridge(warped*0.0018)-0.48)*exp(-r/9500.0);
+  let folds=34.0*fbm(warped*0.0038)*exp(-r/12500.0);
+  let gullies=17.0*fbm(warped*0.0105)*exp(-r/8500.0);
+  let fine=5.0*fbm(warped*0.035);
+  let shoulder=22.0*sin(atan2(warped.y,warped.x)*5.0+0.6)*exp(-abs(r-4200.0)/1800.0);
+  return broad+ridges+folds+gullies+fine+shoulder;
 }
 @vertex fn vs_main(@builtin(vertex_index) id:u32)->Out {
   let cell=id/6u;
@@ -74,24 +102,41 @@ fn heightAt(x:f32,z:f32)->f32 {
   let x=(f32(gx)/f32(GRID-1u)*2.0-1.0)*EXTENT;
   let z=(f32(gz)/f32(GRID-1u)*2.0-1.0)*EXTENT;
   let h=heightAt(x,z);
-  let dx=(heightAt(x+12.0,z)-heightAt(x-12.0,z))/24.0;
-  let dz=(heightAt(x,z+12.0)-heightAt(x,z-12.0))/24.0;
+  let dx=(heightAt(x+18.0,z)-heightAt(x-18.0,z))/36.0;
+  let dz=(heightAt(x,z+18.0)-heightAt(x,z-18.0))/36.0;
   var out:Out;
   out.position=scene.mvp*vec4f(x,h,z,1.0);
   out.normal=normalize(vec3f(-dx,1.0,-dz));
   out.elevation=h;
+  out.world=vec3f(x,h,z);
   return out;
 }
 @fragment fn fs_main(input:Out)->@location(0) vec4f {
-  let grass=vec3f(0.16,0.28,0.14);
-  let alpine=vec3f(0.34,0.35,0.28);
-  let rock=vec3f(0.43,0.40,0.35);
-  let snow=vec3f(0.88,0.91,0.94);
-  var base=mix(grass,alpine,smoothstep(1450.0,2050.0,input.elevation));
-  base=mix(base,rock,smoothstep(2050.0,2700.0,input.elevation));
-  base=mix(base,snow,smoothstep(2850.0,3250.0,input.elevation));
-  let diffuse=max(dot(normalize(input.normal),normalize(scene.light.xyz)),0.0);
-  return vec4f(base*(0.38+0.82*diffuse),1.0);
+  let altitude=input.elevation;
+  let slope=1.0-clamp(input.normal.y,0.0,1.0);
+  let textureNoise=fbm(input.world.xz*0.0022);
+  let lowland=vec3f(0.105,0.205,0.105);
+  let forest=vec3f(0.17,0.29,0.15);
+  let alpine=vec3f(0.36,0.36,0.29);
+  let rock=vec3f(0.39,0.36,0.31);
+  let snow=vec3f(0.84,0.88,0.92);
+  var base=mix(lowland,forest,smoothstep(950.0,1350.0,altitude));
+  base=mix(base,alpine,smoothstep(1550.0,2050.0,altitude));
+  base=mix(base,rock,smoothstep(2150.0,2750.0,altitude));
+  let snowline=2920.0+textureNoise*145.0;
+  let snowMask=smoothstep(snowline-90.0,snowline+110.0,altitude);
+  base=mix(base,snow,snowMask);
+  let exposedRock=smoothstep(0.28,0.72,slope)*(1.0-snowMask)*smoothstep(1650.0,2300.0,altitude);
+  base=mix(base,rock,exposedRock*0.68);
+  base=base*(0.94+textureNoise*0.12);
+  let lightDir=normalize(scene.light.xyz);
+  let diffuse=max(dot(normalize(input.normal),lightDir),0.0);
+  let ambient=0.42+0.20*max(input.normal.y,0.0);
+  let lit=base*(ambient+0.78*diffuse);
+  let distanceFromCenter=length(input.world.xz);
+  let haze=smoothstep(10500.0,24500.0,distanceFromCenter)*0.48;
+  let sky=vec3f(0.66,0.77,0.85);
+  return vec4f(mix(lit,sky,haze),1.0);
 }
 )";
 
@@ -144,13 +189,13 @@ void render(){
   wgpu::SurfaceTexture current{};surface.GetCurrentTexture(&current);
   if(current.status!=wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal &&
      current.status!=wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal)return;
-  float tx=0,ty=1650,tz=0;
+  float tx=0,ty=1750,tz=0;
   float ex=std::sin(yaw)*distance*std::cos(pitch);
   float ey=ty+std::sin(pitch)*distance;
   float ez=std::cos(yaw)*distance*std::cos(pitch);
   float view[16],proj[16],mvp[16];
   lookAt(ex,ey,ez,tx,ty,tz,view);
-  perspective(0.78f,float(width)/float(height),2.0f,30000.0f,proj);
+  perspective(0.78f,float(width)/float(height),2.0f,65000.0f,proj);
   multiply(proj,view,mvp);
   Uniforms u{};std::copy(mvp,mvp+16,u.mvp);
   u.light[0]=-0.45f;u.light[1]=0.82f;u.light[2]=0.35f;
@@ -175,7 +220,7 @@ EM_BOOL move(int,const EmscriptenMouseEvent* e,void*){
   if(dragging){yaw-=float(e->canvasX-lastX)*0.004f;pitch=std::clamp(pitch+float(e->canvasY-lastY)*0.003f,0.08f,1.15f);lastX=e->canvasX;lastY=e->canvasY;}
   return EM_TRUE;
 }
-EM_BOOL wheel(int,const EmscriptenWheelEvent* e,void*){distance=std::clamp(distance+float(e->deltaY)*3.0f,2600.0f,18000.0f);return EM_TRUE;}
+EM_BOOL wheel(int,const EmscriptenWheelEvent* e,void*){distance=std::clamp(distance+float(e->deltaY)*3.0f,2200.0f,36000.0f);return EM_TRUE;}
 EM_BOOL resize(int,const EmscriptenUiEvent*,void*){
   EM_ASM({const c=document.querySelector("#canvas");c.width=Math.max(1,innerWidth*devicePixelRatio);c.height=Math.max(1,innerHeight*devicePixelRatio);});
   configureSurface();return EM_TRUE;
