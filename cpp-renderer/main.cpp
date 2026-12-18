@@ -192,7 +192,7 @@ void initialize(){
   instance.WaitAny(af,UINT64_MAX);
   if(!adapter){std::cerr<<"No WebGPU adapter available\n";return;}
   wgpu::DeviceDescriptor dd{};
-  dd.SetUncapturedErrorCallback([](const wgpu::Device&,wgpu::ErrorType t,wgpu::StringView m){std::cerr<<"GPU error "<<t<<": "<<m<<"\n";});
+  dd.SetUncapturedErrorCallback([](const wgpu::Device&,wgpu::ErrorType t,wgpu::StringView m){std::cerr<<"GPU error "<<static_cast<int>(t)<<": "<<std::string(m.data ? m.data : "", m.length)<<"\n";});
   auto df=adapter.RequestDevice(&dd,wgpu::CallbackMode::WaitAnyOnly,
     [](wgpu::RequestDeviceStatus s,wgpu::Device d,wgpu::StringView message){
       if(s!=wgpu::RequestDeviceStatus::Success){std::cerr<<"Device error: "<<std::string(message.data ? message.data : "", message.length)<<"\n";return;}
