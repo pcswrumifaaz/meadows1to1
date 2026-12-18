@@ -60,10 +60,43 @@ export class TerrainManager{
       mesh.userData.tileKey=key;mesh.userData.lod=lod.level;
       mesh.renderOrder=LOD_LEVELS.length-lod.level;
       this.scene.add(mesh);
-      this.tiles.set(key,{mesh,lod:lod.level,x,y,tileSizeFeet:lod.tileSizeFeet});
+      this.tiles.set(key,{mesh,lod:lod.level,lodConfig:lod,values,x,y,tileSizeFeet:lod.tileSizeFeet});
     }catch(error){console.error("Terrain tile",key,error);}
     finally{if(this.pending.get(key)===token)this.pending.delete(key);}
   }
+  // Height query used by the original geographic forest renderer. Returns elevation
+  // relative to the tree pack's 1640 m lodge datum, matching its baked coordinates.
+  getHeight(localX, localZ) {
+    const wx = this.origin.x + localX / 0.3048;
+    const wy = this.origin.y - localZ / 0.3048;
+    for (let level = 0; level < LOD_LEVELS.length; level++) {
+      const lod = LOD_LEVELS[level], size = lod.tileSizeFeet;
+      const tx = Math.floor(wx / size), ty = Math.floor(wy / size);
+      const tile = this.tiles.get(level + ":" + tx + ":" + ty);
+      if (!tile) continue;
+      const step = size / (lod.pixels - 1);
+      const col = Math.max(0, Math.min(lod.pixels - 2, (wx - tx * size) / step));
+      const row = Math.max(0, Math.min(lod.pixels - 2, (ty * size + size - wy) / step));
+      const c = Math.floor(col), r = Math.floor(row), u = col - c, v = row - r, n = lod.pixels;
+      const h = tile.values;
+      const a = Number(h[r * n + c]), b = Number(h[r * n + c + 1]);
+      const d = Number(h[(r + 1) * n + c]), e = Number(h[(r + 1) * n + c + 1]);
+      if (![a,b,d,e].every(Number.isFinite)) return undefined;
+      return ((a * (1-u) + b*u) * (1-v) + (d * (1-u) + e*u) * v) * 0.3048 - 1640;
+    }
+    return undefined;
+  }
+
+  levelAt(localX, localZ) {
+    const wx = this.origin.x + localX / 0.3048;
+    const wy = this.origin.y - localZ / 0.3048;
+    for (let level = 0; level < LOD_LEVELS.length; level++) {
+      const size = LOD_LEVELS[level].tileSizeFeet;
+      if (this.tiles.has(level + ":" + Math.floor(wx / size) + ":" + Math.floor(wy / size))) return level;
+    }
+    return undefined;
+  }
+
   evictDistant(worldX,worldY){
     for(const [key,tile] of this.tiles){
       const cx=tile.x*tile.tileSizeFeet+tile.tileSizeFeet/2;
