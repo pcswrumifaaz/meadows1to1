@@ -54,6 +54,8 @@ void lookAt(float ex,float ey,float ez,float tx,float ty,float tz,float o[16]){
 
 const char shader[] = R"(
 struct Scene { mvp: mat4x4f, light: vec4f };
+const GRID:u32 = 256u;
+const EXTENT:f32 = 12000.0;
 @group(0) @binding(0) var<uniform> scene: Scene;
 struct Out { @builtin(position) position: vec4f, @location(0) normal: vec3f, @location(1) elevation: f32, @location(2) world: vec3f };
 
