@@ -39,7 +39,7 @@ async function makeEngine() {
 async function start() {
   const result = await makeEngine();
   const engine = result.engine;
-  engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.0));
+  engine.setHardwareScalingLevel(1.25); // Render at 80% resolution to reduce GPU load on integrated graphics.
 
   const { scene, skyDome } = createMeadowsScene(engine);
   createLighting(scene);
