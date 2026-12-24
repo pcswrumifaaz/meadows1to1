@@ -13,7 +13,7 @@ const LEVELS = [
   { size: 8192, radius: 6500 }
 ];
 // Smaller active footprint for integrated GPUs; preserve the baked tile format.
-const Q = N - 1, M = N * N, MAX_ACTIVE = 3;
+const Q = N - 1, M = N * N, MAX_ACTIVE = 2;
 const EDGES = [k => k, k => Q * N + k, k => k * N, k => k * N + Q];
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -55,6 +55,7 @@ export class BabylonTerrain {
     this.errors = 0;
     this.lastError = "";
     this.lastCenter = { x: NaN, z: NaN };
+    this.wanted = [];
   }
 
   _wanted(cx, cz, mult) {
@@ -82,6 +83,7 @@ export class BabylonTerrain {
     // tiles even while the camera is stationary.
     if (refreshCoverage) {
       this.lastCenter = { x: cx, z: cz };
+      this.wanted = this._wanted(cx, cz, 1).sort((a, b) => b.l - a.l || a.d - b.d);
       this.keep = new Set(this._wanted(cx, cz, 1.25).map(t => t.key));
       for (const [key, tile] of this.tiles) {
         if (!this.keep.has(key)) {
@@ -93,9 +95,8 @@ export class BabylonTerrain {
       this._flush();
     }
 
-    const wanted = this._wanted(cx, cz, 1).sort((a, b) => b.l - a.l || a.d - b.d);
     const now = performance.now();
-    for (const tile of wanted) {
+    for (const tile of this.wanted) {
       if (this.loading.size >= MAX_ACTIVE) break;
       if (this.tiles.has(tile.key) || this.loading.has(tile.key)) continue;
       const fail = this.failed.get(tile.key);
@@ -122,7 +123,6 @@ export class BabylonTerrain {
   _addTile(info, heights) {
     const size = LEVELS[info.l].size;
     for (let k = 0; k < heights.length; k++) heights[k] -= CONFIG.origin.elevM;
-    softenHeights(heights);
     const tile = { ...info, size, cell: size / Q, heights, src: heights.src || "unknown", dirty: false };
     tile.mesh = this._createMesh(tile);
     this.tiles.set(tile.key, tile);
